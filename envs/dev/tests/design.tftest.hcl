@@ -22,6 +22,16 @@ run "hub_and_spoke_design" {
   }
 
   assert {
+    condition     = toset(keys(aws_instance.demo)) == toset(["app", "shared"])
+    error_message = "Expected one test host in app and one in shared."
+  }
+
+  assert {
+    condition     = alltrue([for h in aws_instance.demo : h.associate_public_ip_address == false && h.metadata_options[0].http_tokens == "required"])
+    error_message = "Test hosts must have no public IP and IMDSv2 only."
+  }
+
+  assert {
     condition     = length(module.vpc["app"].subnet_ids["tgw"]) == 2 && length(module.vpc["inspection"].subnet_ids["firewall"]) == 2
     error_message = "TGW and firewall subnets must exist in both AZs."
   }

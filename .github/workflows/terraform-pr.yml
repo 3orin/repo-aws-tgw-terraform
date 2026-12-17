@@ -60,9 +60,11 @@ jobs:
           python-version: "3.12"
 
       - name: checkov (security policy scan of deployed code)
+        env:
+          LOG_LEVEL: WARNING # surface files Checkov fails to parse instead of skipping them silently
         run: |
           pip install --quiet checkov==3.4.15
-          checkov -d modules -d envs --framework terraform --compact --quiet
+          checkov -d modules -d envs --framework terraform --compact
 
   plan:
     name: plan
