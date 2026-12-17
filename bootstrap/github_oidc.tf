@@ -7,7 +7,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  repo         = "${var.github_owner}/${var.repo_name}"
+  # Immutable-subject form of the OIDC "sub" claim (see variables.tf).
+  repo         = "${var.github_owner}@${var.github_owner_id}/${var.repo_name}@${var.repo_id}"
   state_prefix = "${aws_s3_bucket.state.arn}/${var.state_key_prefix}"
 }
 
