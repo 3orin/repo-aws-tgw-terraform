@@ -1,0 +1,138 @@
+name: terraform-pr
+
+# Every pull request to main: static checks, then a plan with a READ-ONLY role,
+# posted as a PR comment for the reviewer. Nothing in AWS changes here.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  WORKDIR: envs/dev
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (no backend) + validate
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: terraform test (offline, mocked AWS provider)
+        working-directory: ${{ env.WORKDIR }}
+        run: terraform test
+
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids rate limits when downloading the ruleset
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: checkov (security policy scan of deployed code)
+        run: |
+          pip install --quiet checkov==3.4.15
+          checkov -d modules -d envs --framework terraform --compact --quiet
+
+  plan:
+    name: plan
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write       # OIDC token for AWS
+      pull-requests: write  # post the plan comment
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}"
+
+      - name: terraform plan
+        id: plan
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          terraform plan -no-color -out=tfplan
+          terraform show -no-color tfplan > plan.txt
+          summary=$(grep -E '^(Plan:|No changes\.)' plan.txt | head -n1 || true)
+          echo "summary=${summary:-see details}" >> "$GITHUB_OUTPUT"
+          echo "### terraform plan (envs/dev)" >> "$GITHUB_STEP_SUMMARY"
+          echo "${summary}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post plan as PR comment
+        uses: actions/github-script@v9
+        env:
+          SUMMARY: ${{ steps.plan.outputs.summary }}
+          WORKDIR: ${{ env.WORKDIR }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync(`${process.env.WORKDIR}/plan.txt`, 'utf8');
+            const max = 60000;
+            if (plan.length > max) plan = plan.slice(0, max) + '\n... (truncated; full plan in the run log)';
+            const marker = '<!-- terraform-plan:envs/dev -->';
+            const body = [
+              marker,
+              `### Terraform plan: \`envs/dev\``,
+              `**${process.env.SUMMARY}**`,
+              `Commit ${context.sha.substring(0, 7)} · [run log](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
+              '<details><summary>Show plan</summary>',
+              '',
+              '```',
+              plan,
+              '```',
+              '</details>',
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const old = comments.find(c => c.body && c.body.includes(marker));
+            if (old) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: old.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
