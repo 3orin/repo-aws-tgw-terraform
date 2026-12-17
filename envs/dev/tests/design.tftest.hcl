@@ -6,6 +6,20 @@ mock_provider "aws" {}
 run "hub_and_spoke_design" {
   command = apply # "apply" against the mock: computed IDs become fake values
 
+  variables {
+    onprem_public_ip = "203.0.113.10" # documentation range (RFC 5737), not a real endpoint
+  }
+
+  assert {
+    condition     = length(aws_vpn_connection.onprem) == 1 && aws_vpn_connection.onprem[0].static_routes_only == false
+    error_message = "Expected one BGP (dynamic) VPN to on-prem."
+  }
+
+  assert {
+    condition     = contains(keys(module.tgw.route_table_ids), "onprem")
+    error_message = "The VPN needs its own TGW route table."
+  }
+
   assert {
     condition     = length(module.vpc) == 3
     error_message = "Expected three VPCs: app, shared, inspection."
