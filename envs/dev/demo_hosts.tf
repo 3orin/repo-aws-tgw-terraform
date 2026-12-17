@@ -168,4 +168,11 @@ resource "aws_instance" "demo" {
   tags = {
     Name = "host-${each.key}"
   }
+
+  # The AMI lookup returns the newest AL2023 image; without this, every new AWS
+  # image release would show up in plans as a replacement of both hosts.
+  # Patch by rebuilding deliberately (terraform apply -replace=...), not by accident.
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
