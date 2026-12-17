@@ -101,15 +101,19 @@ data "aws_iam_policy_document" "apply" {
     }
   }
 
-  # First TGW VPC attachment in an account creates this service-linked role.
+  # The first TGW attachment / EC2 Instance Connect Endpoint in an account
+  # creates its service-linked role. Only these two services are allowed.
   statement {
-    sid       = "TgwServiceLinkedRole"
+    sid       = "ServiceLinkedRoles"
     actions   = ["iam:CreateServiceLinkedRole"]
     resources = ["*"]
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["transitgateway.amazonaws.com"]
+      values = [
+        "transitgateway.amazonaws.com",
+        "ec2-instance-connect.amazonaws.com",
+      ]
     }
   }
 
