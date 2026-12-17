@@ -1,0 +1,29 @@
+# Terraform working files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Variable files can hold account-specific values; only the example is committed
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Never commit credentials
+.aws/
+*.pem
+*.key
+.env
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
