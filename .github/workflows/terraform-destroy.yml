@@ -1,0 +1,60 @@
+name: terraform-destroy
+
+# Manual teardown of envs/dev to stop hourly costs. Needs the word "destroy"
+# typed in, plus approval in the "dev" environment. The state bucket and the
+# OIDC roles (bootstrap) are not touched, so the lab can be rebuilt any time.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy" to confirm'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-dev-state
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  WORKDIR: envs/dev
+
+jobs:
+  destroy:
+    name: destroy
+    if: inputs.confirm == 'destroy'
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}"
+
+      - name: terraform destroy
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          terraform plan -destroy -no-color -out=destroy.tfplan
+          echo "### Destroy (envs/dev)" >> "$GITHUB_STEP_SUMMARY"
+          terraform show -no-color destroy.tfplan | grep -E '^(Plan:|No changes\.)' >> "$GITHUB_STEP_SUMMARY" || true
+          terraform apply -no-color destroy.tfplan
