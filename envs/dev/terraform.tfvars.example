@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars to override defaults (terraform.tfvars is git-ignored).
+# No secrets belong here: AWS access comes from GitHub OIDC in the pipeline.
+
+region           = "ap-southeast-2"
+azs              = ["ap-southeast-2a", "ap-southeast-2b"]
+internal_summary = "10.0.0.0/8"
