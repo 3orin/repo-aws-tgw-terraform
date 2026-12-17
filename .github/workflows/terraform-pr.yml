@@ -74,6 +74,8 @@ jobs:
       contents: read
       id-token: write       # OIDC token for AWS
       pull-requests: write  # post the plan comment
+    env:
+      TF_VAR_onprem_public_ip: ${{ secrets.ONPREM_PUBLIC_IP }} # masked in logs; sensitive in Terraform
     steps:
       - uses: actions/checkout@v7
 

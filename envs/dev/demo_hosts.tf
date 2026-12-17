@@ -99,11 +99,22 @@ resource "aws_security_group" "demo_host" {
   dynamic "ingress" {
     for_each = each.key == "app" ? [1] : []
     content {
-      description     = "SSH from the EC2 Instance Connect Endpoint only"
+      description     = "SSH from the EC2 Instance Connect Endpoint"
       from_port       = 22
       to_port         = 22
       protocol        = "tcp"
       security_groups = [aws_security_group.eic[0].id]
+    }
+  }
+
+  dynamic "ingress" {
+    for_each = each.key == "app" && var.vpn_enabled ? [1] : []
+    content {
+      description = "SSH from on-prem clients via the VPN (source-NATed range)"
+      from_port   = 22
+      to_port     = 22
+      protocol    = "tcp"
+      cidr_blocks = [var.onprem_nat_cidr]
     }
   }
 
@@ -120,6 +131,13 @@ resource "aws_security_group" "demo_host" {
   }
 }
 
+resource "aws_key_pair" "lab" {
+  count = var.demo_hosts_enabled ? 1 : 0
+
+  key_name   = "kp-aws-lab"
+  public_key = var.lab_ssh_public_key
+}
+
 resource "aws_instance" "demo" {
   #checkov:skip=CKV2_AWS_41:No instance IAM role by design; access is via EC2 Instance Connect Endpoint.
   #checkov:skip=CKV_AWS_126:Detailed monitoring not needed for a short-lived lab host.
@@ -131,6 +149,7 @@ resource "aws_instance" "demo" {
   vpc_security_group_ids      = [aws_security_group.demo_host[each.key].id]
   associate_public_ip_address = false
   ebs_optimized               = true
+  key_name                    = each.key == "app" ? aws_key_pair.lab[0].key_name : null # SSH over the VPN
 
   user_data                   = each.value.web ? local.demo_web_user_data : null
   user_data_replace_on_change = true

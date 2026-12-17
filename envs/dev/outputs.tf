@@ -28,6 +28,20 @@ output "instance_connect_endpoint_id" {
   value       = one(aws_ec2_instance_connect_endpoint.app[*].id)
 }
 
+output "vpn_tunnels" {
+  description = "AWS tunnel endpoints (public) and BGP neighbour addresses for the on-prem firewall config."
+  value = var.vpn_enabled ? {
+    tunnel1 = { aws_outside_ip = aws_vpn_connection.onprem[0].tunnel1_address, aws_inside_ip = aws_vpn_connection.onprem[0].tunnel1_vgw_inside_address, onprem_inside_ip = aws_vpn_connection.onprem[0].tunnel1_cgw_inside_address }
+    tunnel2 = { aws_outside_ip = aws_vpn_connection.onprem[0].tunnel2_address, aws_inside_ip = aws_vpn_connection.onprem[0].tunnel2_vgw_inside_address, onprem_inside_ip = aws_vpn_connection.onprem[0].tunnel2_cgw_inside_address }
+  } : null
+}
+
+output "vpn_tunnel_preshared_keys" {
+  description = "Tunnel pre-shared keys (sensitive; read from state on the admin PC only, never printed in CI)."
+  value       = var.vpn_enabled ? [aws_vpn_connection.onprem[0].tunnel1_preshared_key, aws_vpn_connection.onprem[0].tunnel2_preshared_key] : null
+  sensitive   = true
+}
+
 output "tgw_attachment_ids" {
   description = "TGW VPC attachment ID per VPC."
   value       = module.tgw.attachment_ids

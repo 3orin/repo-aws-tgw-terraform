@@ -43,7 +43,7 @@ module "tgw" {
   source = "../../modules/tgw"
 
   name         = "hub-dev"
-  route_tables = ["spokes", "inspection"]
+  route_tables = ["spokes", "inspection", "onprem"]
 
   attachments = {
     app = {
@@ -80,5 +80,8 @@ module "tgw" {
 
   static_routes = [
     { route_table = "spokes", destination = "0.0.0.0/0", attachment = "inspection" },
+    # On-prem (VPN, see vpn.tf) reaches all internal ranges through inspection;
+    # this is also the one prefix the TGW advertises to the SRX over BGP.
+    { route_table = "onprem", destination = var.internal_summary, attachment = "inspection" },
   ]
 }
